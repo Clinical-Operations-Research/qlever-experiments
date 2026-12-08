@@ -1,0 +1,6 @@
+# Keep the image small: only the index files (index/olympics.*) are copied in.
+scripts
+Qleverfile
+**/*.nt
+**/*.zip
+**/*.log

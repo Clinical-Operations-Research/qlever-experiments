@@ -1,0 +1,54 @@
+# Builds the QLever Olympics index and the Cloud Run service image in one go.
+#
+#   gcloud builds submit --config cloudbuild.yaml --region europe-west4 .
+#
+# Step 1 downloads the raw dataset, step 2 builds the QLever index with the
+# official QLever image, step 3 builds the service image (QLever + index at /data).
+steps:
+  # 1. Download the 120 Years of Olympics dataset (N-Triples, ~323 MB uncompressed).
+  - name: alpine:3.20
+    entrypoint: sh
+    args:
+      - -c
+      - |
+        set -e
+        apk add --no-cache curl unzip
+        mkdir -p /workspace/index
+        cd /workspace/index
+        curl -sLo olympics.zip https://github.com/wallscope/olympics-rdf/raw/master/data/olympics-nt-nodup.zip
+        unzip -q -o olympics.zip
+        rm olympics.zip
+        # The next step runs as the non-root `qlever` user of the QLever image.
+        chmod -R a+rwX /workspace/index
+        ls -la
+
+  # 2. Build the QLever index (olympics.*) with the official QLever image.
+  - name: docker.io/adfreiburg/qlever:latest
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        cd /workspace/index
+        qlever setup-config olympics
+        # The bundled Qleverfile defaults to SYSTEM = docker (nested containers),
+        # which does not work inside a build step: run the binaries natively.
+        sed -i 's/^SYSTEM = docker/SYSTEM = native/' Qleverfile
+        qlever index
+        # The raw data is no longer needed; keep it out of the image context.
+        rm -f olympics.nt
+        ls -la
+
+  # 3. Build the service image: QLever + the index baked in at /data.
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_IMAGE}', '.']
+
+images:
+  - '${_IMAGE}'
+
+substitutions:
+  _IMAGE: europe-west4-docker.pkg.dev/$PROJECT_ID/qlever/qlever-olympics:latest
+
+options:
+  machineType: E2_HIGHCPU_8
+timeout: 1800s

@@ -1,0 +1,27 @@
+# Qleverfile for the "120 Years of Olympics" dataset
+# (https://github.com/wallscope/olympics-rdf), ~2M triples.
+#
+# cloudbuild.yaml regenerates this file via `qlever setup-config olympics` and
+# switches SYSTEM to `native`. For local use (with the qlever CLI installed):
+#   qlever get-data && qlever index && qlever start
+# then query http://localhost:7019
+
+[data]
+NAME = olympics
+BASE_URL = https://github.com/wallscope/olympics-rdf
+GET_DATA_CMD = curl -sLo olympics.zip -C - ${BASE_URL}/raw/master/data/olympics-nt-nodup.zip && unzip -q -o olympics.zip && rm olympics.zip
+DESCRIPTION = 120 Years of Olympics, data from ${BASE_URL}
+
+[index]
+INPUT_FILES = olympics.nt
+CAT_INPUT_FILES = cat ${INPUT_FILES}
+SETTINGS_JSON = { "ascii-prefixes-only": false, "num-triples-per-batch": 100000 }
+
+[server]
+PORT = 7019
+MEMORY_FOR_QUERIES = 5G
+CACHE_MAX_SIZE = 2G
+TIMEOUT = 30s
+
+[runtime]
+SYSTEM = native

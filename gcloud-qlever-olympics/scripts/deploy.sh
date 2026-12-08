@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy the QLever image to Cloud Run.
+# Deploy the QLever engine image to Cloud Run as a standalone SPARQL endpoint.
 #
 #   export PROJECT_ID=my-gcp-project
 #   ./scripts/deploy.sh
@@ -42,19 +42,28 @@ gcloud run deploy "$SERVICE" \
 
 if [ "$ALLOW_UNAUTH" != "true" ]; then
   ACCOUNT="$(gcloud config get-value account)"
-  # Needs run.services.setIamPolicy (roles/run.admin or project IAM admin);
-  # as plain Editor this fails, so warn instead of aborting (deploy succeeded).
-  if OUT="$(gcloud run services add-iam-policy-binding "$SERVICE" \
-      --region="$REGION" \
-      --member="user:${ACCOUNT}" \
-      --role="roles/run.invoker" 2>&1)"; then
-    echo "Granted roles/run.invoker on ${SERVICE} to ${ACCOUNT}"
+  # A project-level roles/run.invoker is inherited by ALL Cloud Run services in
+  # the project, so a per-service grant is usually unnecessary. Only attempt it
+  # when the account lacks the project-level role AND GRANT_SERVICE_INVOKER=true
+  # (setting service IAM needs run.admin / projectIamAdmin anyway).
+  if gcloud projects get-iam-policy "$PROJECT_ID" \
+       --flatten='bindings[].members' \
+       --filter='bindings.role=roles/run.invoker' \
+       --format='value(bindings.members)' 2>/dev/null | grep -q "user:${ACCOUNT}"; then
+    echo "${ACCOUNT} has roles/run.invoker at project level (inherited by ${SERVICE}); no per-service grant needed."
+  elif [ "${GRANT_SERVICE_INVOKER:-false}" = "true" ]; then
+    if OUT="$(gcloud run services add-iam-policy-binding "$SERVICE" \
+        --region="$REGION" \
+        --member="user:${ACCOUNT}" \
+        --role="roles/run.invoker" 2>&1)"; then
+      echo "Granted roles/run.invoker on ${SERVICE} to ${ACCOUNT}"
+    else
+      echo "WARNING: could not grant run.invoker to ${ACCOUNT} (needs run.admin / projectIamAdmin):"
+      echo "$OUT"
+    fi
   else
-    echo "WARNING: could not grant run.invoker to ${ACCOUNT} (needs run.admin / projectIamAdmin):"
-    echo "$OUT"
-    echo "Ask an admin to run once:"
-    echo "  gcloud run services add-iam-policy-binding ${SERVICE} --region=${REGION} \\"
-    echo "    --member=user:${ACCOUNT} --role=roles/run.invoker"
+    echo "NOTE: ${ACCOUNT} has no project-level roles/run.invoker; calls to ${SERVICE} may 403."
+    echo "      Grant it at project level, or rerun with GRANT_SERVICE_INVOKER=true for a per-service grant."
   fi
 fi
 

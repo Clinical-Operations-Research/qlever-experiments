@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# One-time setup: enable the required APIs and create the Artifact Registry repo.
+# One-time setup: enable the required APIs, create the Artifact Registry repo,
+# the Cloud Build staging bucket (in an EU-allowed location) and the IAM grants
+# the build needs.
 #
 #   export PROJECT_ID=my-gcp-project   # required
 #   export REGION=europe-west4         # optional, default below
@@ -39,14 +41,14 @@ if ! gcloud storage buckets describe "$CB_BUCKET" >/dev/null 2>&1; then
   gcloud storage buckets create "$CB_BUCKET" --location="$REGION" --project="$PROJECT_ID"
 fi
 
+PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+
 # The service account that runs the build must be able to read the staged
 # source (and write logs) in that bucket, and must pass the bucket access
 # check (storage.buckets.get). roles/storage.objectAdmin is NOT enough for
 # that; roles/storage.legacyBucketWriter is what Cloud Build itself grants.
 # Grant it to every candidate build SA: the Cloud Build SA (used via
-# --service-account in build.sh; its builder role covers the AR push) and the
-# legacy default Compute Engine SA (used when no --service-account is given).
-PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+# --service-account in build.sh) and the legacy default Compute Engine SA.
 for SA in "${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com" "${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"; do
   if OUT="$(gcloud storage buckets add-iam-policy-binding "$CB_BUCKET" \
       --member="serviceAccount:${SA}" \

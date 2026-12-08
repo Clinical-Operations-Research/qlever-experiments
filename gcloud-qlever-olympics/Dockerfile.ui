@@ -1,0 +1,19 @@
+# Qlue-UI (the modern QLever UI, ghcr.io/qlever-dev/qlue-ui) for Cloud Run.
+# Runs as the ingress container of the qlever-olympics-ui service; the QLever
+# engine runs as a sidecar container in the same service (see service-ui.yaml)
+# and is reachable at http://localhost:7019 (see ui/config.yaml).
+# NOTE: only the `edge` tag is published until the first versioned release;
+# `latest` does not exist yet and fails with "manifest unknown".
+# Override with: docker build --build-arg QLUE_UI_TAG=<tag> ...
+ARG QLUE_UI_TAG=edge
+FROM ghcr.io/qlever-dev/qlue-ui:${QLUE_UI_TAG}
+
+# Endpoint configuration: point the UI at the sidecar QLever instance.
+# --chown so the unprivileged appuser owns the file, plus RUN chmod to fix the
+# mode (the source file may be 600 locally; COPY --chmod would need BuildKit,
+# which the legacy Cloud Build docker builder does not enable by default).
+COPY --chown=appuser:appuser ui/config.yaml /app/config.yaml
+RUN chmod 644 /app/config.yaml
+
+# Cloud Run injects $PORT (default 8080); the stock image hardcodes port 7000.
+CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port \"${PORT:-8080}\" --proxy-headers --forwarded-allow-ips '*'"]

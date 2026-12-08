@@ -1,10 +1,12 @@
 #!/bin/bash
 # Entrypoint for the QLever container on Cloud Run.
-# Cloud Run injects $PORT and expects the server to listen on 0.0.0.0:$PORT.
+# Cloud Run injects $PORT and expects the ingress container to listen on 0.0.0.0:$PORT.
 # All settings can be overridden via environment variables on the service.
 set -euo pipefail
 
-PORT="${PORT:-8080}"
+# QLEVER_PORT wins over PORT: in the UI service the QLever engine runs as a
+# sidecar on a fixed localhost port, while Cloud Run injects PORT for the ingress.
+PORT="${QLEVER_PORT:-${PORT:-8080}}"
 INDEX_PREFIX="${INDEX_PREFIX:-/data/olympics}"
 NUM_THREADS="${NUM_THREADS:-4}"
 MEMORY_FOR_QUERIES="${MEMORY_FOR_QUERIES:-2G}"

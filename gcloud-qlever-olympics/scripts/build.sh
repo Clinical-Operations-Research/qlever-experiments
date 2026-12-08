@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the QLever index + container image and push the image to Artifact Registry.
+# Build the QLever index + both container images and push them to Artifact Registry.
 #
 #   export PROJECT_ID=my-gcp-project
 #   ./scripts/build.sh
@@ -9,6 +9,7 @@ set -euo pipefail
 REGION="${REGION:-europe-west4}"
 REPO="${REPO:-qlever}"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/qlever-olympics:latest"
+UI_IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/qlever-olympics-ui:latest"
 
 cd "$(dirname "$0")/.."   # build context is the repo root
 
@@ -36,8 +37,10 @@ gcloud builds submit \
   --region "$REGION" \
   --gcs-source-staging-dir "gs://${PROJECT_ID}_cloudbuild/source" \
   --gcs-log-dir "gs://${PROJECT_ID}_cloudbuild/logs" \
-  --substitutions "_IMAGE=${IMAGE}" \
+  --substitutions "_IMAGE=${IMAGE},_UI_IMAGE=${UI_IMAGE}" \
   "${SA_ARGS[@]}" \
   .
 
-echo "Built and pushed: ${IMAGE}"
+echo "Built and pushed:"
+echo "  engine: ${IMAGE}"
+echo "  ui:     ${UI_IMAGE}"

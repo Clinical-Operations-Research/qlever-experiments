@@ -1,0 +1,63 @@
+# Cloud Run service with two containers (sidecar pattern):
+#   ui     - ingress, listens on $PORT (8080), serves the Qlue-UI web interface
+#   qlever - sidecar, listens on localhost:7019 only, serves the SPARQL endpoint
+# The UI reaches the engine at http://localhost:7019 (see ui/config.yaml), so no
+# IAM is needed between the containers. Deploy via scripts/deploy-ui.sh, which
+# fills in __UI_IMAGE__ and __QLEVER_IMAGE__.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: qlever-olympics-ui
+spec:
+  template:
+    metadata:
+      annotations:
+        # No container-dependencies on purpose: the UI ingress must start (and
+        # listen on $PORT) independently of the sidecar, otherwise a slow/failing
+        # sidecar probe surfaces as "failed to listen on PORT=8080". QLever is
+        # ready in ~1s anyway; the UI simply retries queries until then.
+    spec:
+      containers:
+        - name: ui
+          image: __UI_IMAGE__
+          ports:
+            - name: http1
+              containerPort: 8080
+          env:
+            - name: CONFIG_PATH
+              value: /app/config.yaml
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+        - name: qlever
+          image: __QLEVER_IMAGE__
+          # Cloud Run requires a startup probe on any container that other
+          # containers depend on. QLever answers 200 on /ping once it listens.
+          startupProbe:
+            httpGet:
+              path: /ping
+              port: 7019
+            initialDelaySeconds: 1
+            periodSeconds: 2
+            failureThreshold: 30
+            timeoutSeconds: 2
+          env:
+            - name: QLEVER_PORT
+              value: "7019"
+            - name: INDEX_PREFIX
+              value: /data/olympics
+            - name: NUM_THREADS
+              value: "2"
+            - name: MEMORY_FOR_QUERIES
+              value: 1G
+            - name: CACHE_MAX_SIZE
+              value: 512M
+            - name: CACHE_MAX_SIZE_SINGLE_ENTRY
+              value: 256M
+            - name: QUERY_TIMEOUT
+              value: 300s
+          resources:
+            limits:
+              cpu: "1"
+              memory: 2Gi

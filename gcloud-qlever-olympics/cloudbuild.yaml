@@ -1,9 +1,10 @@
-# Builds the QLever Olympics index and the Cloud Run service image in one go.
+# Builds the QLever Olympics index and the Cloud Run images in one go.
 #
 #   gcloud builds submit --config cloudbuild.yaml --region europe-west4 .
 #
-# Step 1 downloads the raw dataset, step 2 builds the QLever index with the
-# official QLever image, step 3 builds the service image (QLever + index at /data).
+# Steps 1-2 download the raw dataset and build the QLever index with the
+# official QLever image; step 3 builds the engine image (QLever + index at
+# /data); step 4 builds the UI image (Qlue-UI + endpoint config).
 steps:
   # 1. Download the 120 Years of Olympics dataset (N-Triples, ~323 MB uncompressed).
   - name: alpine:3.20
@@ -39,15 +40,21 @@ steps:
         rm -f olympics.nt
         ls -la
 
-  # 3. Build the service image: QLever + the index baked in at /data.
+  # 3. Build the engine image: QLever + the index baked in at /data.
   - name: gcr.io/cloud-builders/docker
     args: ['build', '-t', '${_IMAGE}', '.']
 
+  # 4. Build the UI image: Qlue-UI + our endpoint config (ui/config.yaml).
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-f', 'Dockerfile.ui', '-t', '${_UI_IMAGE}', '.']
+
 images:
   - '${_IMAGE}'
+  - '${_UI_IMAGE}'
 
 substitutions:
   _IMAGE: europe-west4-docker.pkg.dev/$PROJECT_ID/qlever/qlever-olympics:latest
+  _UI_IMAGE: europe-west4-docker.pkg.dev/$PROJECT_ID/qlever/qlever-olympics-ui:latest
 
 options:
   machineType: E2_HIGHCPU_8

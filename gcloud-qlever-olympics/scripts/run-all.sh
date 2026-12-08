@@ -4,7 +4,8 @@
 #   export PROJECT_ID=my-gcp-project
 #   ./scripts/run-all.sh
 #
-# Runs: setup (APIs + Artifact Registry) -> build (index + image) -> deploy -> test query.
+# Runs: setup (APIs + Artifact Registry + buckets + IAM) -> build (index +
+# engine image + UI image) -> deploy engine service -> deploy UI service -> test query.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -14,4 +15,5 @@ cd "$(dirname "$0")/.."
 bash scripts/setup.sh
 bash scripts/build.sh
 bash scripts/deploy.sh
+bash scripts/deploy-ui.sh
 bash scripts/query.sh 'SELECT (COUNT(*) AS ?triples) WHERE { ?s ?p ?o }'

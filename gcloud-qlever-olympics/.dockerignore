@@ -1,6 +1,7 @@
-# Keep the image small: only the index files (index/olympics.*) are copied in.
+# Keep the engine image small: only the index files (index/olympics.*) are copied in.
 scripts
 Qleverfile
+service-ui.yaml
 **/*.nt
 **/*.zip
 **/*.log

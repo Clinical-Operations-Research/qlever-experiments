@@ -16,7 +16,19 @@ else
   QUERY='SELECT (COUNT(*) AS ?triples) WHERE { ?s ?p ?o }'
 fi
 
-URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')"
+# Resolve the service URL. `gcloud run services describe` needs run.services.get
+# (roles/run.viewer); users with only roles/run.invoker can set SERVICE_URL
+# directly instead.
+if [ -n "${SERVICE_URL:-}" ]; then
+  URL="$SERVICE_URL"
+elif URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)' 2>/dev/null)"; then
+  :
+else
+  echo "ERROR: cannot describe service '${SERVICE}' (needs roles/run.viewer)." >&2
+  echo "Set SERVICE_URL to the service URL instead, e.g.:" >&2
+  echo "  SERVICE_URL=https://${SERVICE}-<hash>.${REGION}.run.app bash scripts/query.sh" >&2
+  exit 1
+fi
 echo "Endpoint: ${URL}"
 echo "Query:    ${QUERY}"
 echo

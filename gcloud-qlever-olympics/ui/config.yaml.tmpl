@@ -1,0 +1,10 @@
+# Qlue-UI endpoint configuration TEMPLATE.
+# The browser sends SPARQL queries directly to `url`, so it must be a publicly
+# reachable URL: the qlever-olympics-test engine service (public, read-only).
+# deploy-ui.sh renders __QLEVER_URL__ into the service definition (env QLEVER_URL);
+# the container renders it into /app/config.yaml at startup (see Dockerfile.ui).
+olympics:
+  name: Olympics (Cloud Run test)
+  url: __QLEVER_URL__
+  default: true
+  preset: [common_prefixes, qlever_default]

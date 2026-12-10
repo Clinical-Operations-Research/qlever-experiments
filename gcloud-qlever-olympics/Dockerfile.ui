@@ -1,19 +1,19 @@
 # Qlue-UI (the modern QLever UI, ghcr.io/qlever-dev/qlue-ui) for Cloud Run.
-# Runs as the ingress container of the qlever-olympics-ui service; the QLever
-# engine runs as a sidecar container in the same service (see service-ui.yaml)
-# and is reachable at http://localhost:7019 (see ui/config.yaml).
+# Single ingress container of the qlever-olympics-ui service. The SPARQL endpoint
+# URL is injected at container start from the QLEVER_URL env var, because the
+# browser talks to the endpoint directly (it must be a public URL).
 # NOTE: only the `edge` tag is published until the first versioned release;
 # `latest` does not exist yet and fails with "manifest unknown".
 # Override with: docker build --build-arg QLUE_UI_TAG=<tag> ...
 ARG QLUE_UI_TAG=edge
 FROM ghcr.io/qlever-dev/qlue-ui:${QLUE_UI_TAG}
 
-# Endpoint configuration: point the UI at the sidecar QLever instance.
-# --chown so the unprivileged appuser owns the file, plus RUN chmod to fix the
-# mode (the source file may be 600 locally; COPY --chmod would need BuildKit,
-# which the legacy Cloud Build docker builder does not enable by default).
-COPY --chown=appuser:appuser ui/config.yaml /app/config.yaml
-RUN chmod 644 /app/config.yaml
+# Endpoint config template, rendered to /app/config.yaml at container start.
+# --chown + RUN chmod: the source file may be mode 600 locally and COPY preserves
+# that; the app runs as the unprivileged appuser, so a root-owned 600 file breaks
+# startup with "Permission denied" (COPY --chmod would need BuildKit).
+COPY --chown=appuser:appuser ui/config.yaml.tmpl /app/config.yaml.tmpl
+RUN chmod 644 /app/config.yaml.tmpl
 
 # Cloud Run injects $PORT (default 8080); the stock image hardcodes port 7000.
-CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port \"${PORT:-8080}\" --proxy-headers --forwarded-allow-ips '*'"]
+CMD ["sh", "-c", "sed \"s|__QLEVER_URL__|${QLEVER_URL:?QLEVER_URL not set}|g\" /app/config.yaml.tmpl > /app/config.yaml && exec uvicorn api.main:app --host 0.0.0.0 --port \"${PORT:-8080}\" --proxy-headers --forwarded-allow-ips '*'"]

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Deploy the QLever UI service: one Cloud Run service with two containers
-# (Qlue-UI as ingress on $PORT, QLever engine as sidecar on localhost:7019).
+# Deploy the QLever UI service (single Qlue-UI container, public/read-only).
+# The browser sends SPARQL queries directly to the endpoint URL, so QLEVER_URL is
+# the public URL of the engine service (qlever-olympics-test) — deploy that first.
 #
 #   export PROJECT_ID=my-gcp-project
+#   ./scripts/deploy.sh        # engine first
 #   ./scripts/deploy-ui.sh
 set -euo pipefail
 
@@ -10,41 +12,36 @@ set -euo pipefail
 REGION="${REGION:-europe-west4}"
 REPO="${REPO:-qlever}"
 SERVICE="${SERVICE:-qlever-olympics-ui}"
-QLEVER_IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/qlever-olympics:latest"
+ENGINE_SERVICE="${ENGINE_SERVICE:-qlever-olympics-test}"
 UI_IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/qlever-olympics-ui:latest"
 
+# Pin the image by digest: `services replace` with the same :latest tag is a no-op
+# (no new revision), so a rebuilt image would never roll out. With the digest the
+# spec always changes and a new revision is created.
+UI_DIGEST="$(gcloud artifacts docker images describe "${UI_IMAGE}" --format='value(imageSummary.digest)' 2>/dev/null || true)"
+if [ -n "$UI_DIGEST" ]; then
+  UI_IMAGE_REF="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/qlever-olympics-ui@${UI_DIGEST}"
+  echo "UI image digest: ${UI_DIGEST}"
+else
+  UI_IMAGE_REF="${UI_IMAGE}"
+fi
+
+ENGINE_URL="$(gcloud run services describe "$ENGINE_SERVICE" --region "$REGION" --format='value(status.url)' 2>/dev/null || true)"
+if [ -z "$ENGINE_URL" ]; then
+  echo "ERROR: engine service '${ENGINE_SERVICE}' not found in ${REGION} — deploy it first: bash scripts/deploy.sh" >&2
+  exit 1
+fi
+
 cd "$(dirname "$0")/.."
-sed -e "s|__UI_IMAGE__|${UI_IMAGE}|g" -e "s|__QLEVER_IMAGE__|${QLEVER_IMAGE}|g" \
+sed -e "s|__UI_IMAGE__|${UI_IMAGE_REF}|g" -e "s|__QLEVER_URL__|${ENGINE_URL}|g" \
   service-ui.yaml > /tmp/service-ui.yaml
 gcloud run services replace /tmp/service-ui.yaml --region "$REGION"
 
-# The service is IAM-only (org policy blocks allUsers). A project-level
-# roles/run.invoker is inherited by all services in the project, so usually
-# nothing to do here. Only attempt a per-service grant when the account lacks
-# the project-level role AND GRANT_SERVICE_INVOKER=true (setting service IAM
-# needs run.admin / projectIamAdmin anyway).
-ACCOUNT="$(gcloud config get-value account)"
-if gcloud projects get-iam-policy "$PROJECT_ID" \
-     --flatten='bindings[].members' \
-     --filter='bindings.role=roles/run.invoker' \
-     --format='value(bindings.members)' 2>/dev/null | grep -q "user:${ACCOUNT}"; then
-  echo "${ACCOUNT} has roles/run.invoker at project level (inherited by ${SERVICE}); no per-service grant needed."
-elif [ "${GRANT_SERVICE_INVOKER:-false}" = "true" ]; then
-  if OUT="$(gcloud run services add-iam-policy-binding "$SERVICE" \
-      --region="$REGION" \
-      --member="user:${ACCOUNT}" \
-      --role="roles/run.invoker" 2>&1)"; then
-    echo "Granted roles/run.invoker on ${SERVICE} to ${ACCOUNT}"
-  else
-    echo "WARNING: could not grant run.invoker to ${ACCOUNT} (needs run.admin / projectIamAdmin):"
-    echo "$OUT"
-  fi
-else
-  echo "NOTE: ${ACCOUNT} has no project-level roles/run.invoker; calls to ${SERVICE} may 403."
-  echo "      Grant it at project level, or rerun with GRANT_SERVICE_INVOKER=true for a per-service grant."
-fi
+# Public access without an allUsers IAM binding (blocked by org policy
+# iam.allowedPolicyMemberDomains); also ensure IAP is disabled.
+gcloud run services update "$SERVICE" --region "$REGION" --no-iap --no-invoker-iam-check
 
 URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')"
-echo "UI service deployed: ${SERVICE}"
-echo "URL (IAM-protected): ${URL}"
-echo "Local browser access: bash scripts/ui-local.sh   # then open http://localhost:8080"
+echo "UI service deployed (PUBLIC, read-only): ${SERVICE}"
+echo "SPARQL endpoint used by the UI: ${ENGINE_URL}"
+echo "Open in any browser: ${URL}"

@@ -1,8 +1,0 @@
-# Qlue-UI endpoint configuration for the Olympics test environment.
-# The QLever engine runs as a sidecar container in the same Cloud Run service
-# (qlever-olympics-ui), so it is reachable on localhost without authentication.
-olympics:
-  name: Olympics (Cloud Run test)
-  url: http://localhost:7019
-  default: true
-  preset: [common_prefixes, qlever_default]
